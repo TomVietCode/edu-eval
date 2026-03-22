@@ -1,0 +1,40 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "commonjs"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+
+model Student {
+  id       Int    @id @default(autoincrement())
+  stt      Int
+  moeId    String @map("moe_id")
+  fullName String @map("full_name")
+  dob      String
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("students")
+}
+
+model CommentLibrary {
+  id        Int     @id @default(autoincrement())
+  mode      String
+  subject   String
+  level     String
+  category  String?
+  timePoint String? @map("time_point")
+  content   String
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([mode, subject, level, category])
+  @@index([mode, subject, level, timePoint])
+  @@map("comment_library")
+}
