@@ -1,10 +1,10 @@
 "use client"
 
-import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import { MODE } from "@/lib/constants"
 import RegularAssessmentTab from "./components/RegularAssessmentTab"
 import PeriodicSubjectTab from "./components/PeriodicSubjectTab"
+import PeriodicCompetencyTab from "./components/PeriodicCompetencyTab"
 
 export default function AssessmentPage() {
   return (
@@ -20,11 +20,8 @@ export default function AssessmentPage() {
           <TabsTrigger value={MODE.PERIODIC_SUBJECT}>
             ĐG định kỳ - Môn học
           </TabsTrigger>
-          <TabsTrigger value={MODE.PERIODIC_COMPETENCY} disabled>
+          <TabsTrigger value={MODE.PERIODIC_COMPETENCY}>
             ĐG định kỳ - NL, PC
-            <Badge variant="secondary" className="ml-1.5 text-[10px]">
-              Sắp ra mắt
-            </Badge>
           </TabsTrigger>
         </TabsList>
 
@@ -35,7 +32,12 @@ export default function AssessmentPage() {
         <TabsContent value={MODE.PERIODIC_SUBJECT} className="mt-6">
           <PeriodicSubjectTab />
         </TabsContent>
+
+        <TabsContent value={MODE.PERIODIC_COMPETENCY} className="mt-6">
+          <PeriodicCompetencyTab />
+        </TabsContent>
       </Tabs>
     </div>
   )
 }
+

@@ -1,10 +1,20 @@
 import ExcelJS from "exceljs"
+import {
+  COMPETENCY_CATEGORY_TO_COMMENT_COLUMN,
+  COMPETENCY_EXCEL_COLUMN_MAP,
+  COMPETENCY_LEVEL_TO_EXCEL,
+} from "./constants"
 
 export interface SheetInfo {
   name: string
   isSubject: boolean
   studentCount: number
   studentNames: string[]
+}
+
+export interface PeriodicCompetencyRowAssignment {
+  criteriaLevels: Record<string, string>
+  categoryComments: Record<string, string>
 }
 
 const SKIP_SHEETS = ["Sổ tổng hợp các môn", "HuongDan"]
@@ -55,7 +65,10 @@ function detectDataStartRow(worksheet: ExcelJS.Worksheet, defaultStartRow = DEFA
  * Parse an uploaded Excel file buffer.
  * Returns the workbook reference and metadata about each sheet.
  */
-export async function parseExcelFile(buffer: Buffer, dataStartRowOverride?: number): Promise<{
+export async function parseExcelFile(
+  buffer: Buffer,
+  dataStartRowOverride?: number
+): Promise<{
   workbook: ExcelJS.Workbook
   sheets: SheetInfo[]
 }> {
@@ -97,7 +110,7 @@ export async function parseExcelFile(buffer: Buffer, dataStartRowOverride?: numb
  */
 export async function injectComments(
   workbook: ExcelJS.Workbook,
-  assignments: Map<string, Map<number, Record<string, string>>>,
+  assignments: Map<string, Map<number, Record<string, string>>>
 ): Promise<{ buffer: Buffer; warnings: string[] }> {
   const warnings: string[] = []
 
@@ -145,10 +158,10 @@ export async function injectComments(
  */
 export async function injectPeriodicComments(
   workbook: ExcelJS.Workbook,
-  assignments: Map<string, Map<number, { level: string; comment: string; timePointLabel: string }>>,
+  assignments: Map<string, Map<number, { level: string; comment: string; timePointLabel: string }>>
 ): Promise<{ buffer: Buffer; warnings: string[] }> {
-  const LEVEL_COL = 5    // Column E
-  const COMMENT_COL = 8  // Column H
+  const LEVEL_COL = 5 // Column E
+  const COMMENT_COL = 8 // Column H
   const TIME_POINT_COL = 9 // Column I
   const warnings: string[] = []
 
@@ -173,6 +186,72 @@ export async function injectPeriodicComments(
       row.getCell(LEVEL_COL).value = data.level
       row.getCell(COMMENT_COL).value = data.comment
       row.getCell(TIME_POINT_COL).value = data.timePointLabel
+    }
+  }
+
+  const output = await workbook.xlsx.writeBuffer()
+  const buf = Buffer.isBuffer(output) ? output : Buffer.from(output)
+
+  return { buffer: buf, warnings }
+}
+
+/**
+ * Inject comments into the workbook for Periodic Competency Assessment mode.
+ * Each row receives:
+ * - criteria level symbols in columns E..S (mapped from user-selected LEVEL), and
+ * - one generated comment per competency/quality group (U/W/Y).
+ *
+ * @param workbook - The parsed ExcelJS workbook
+ * @param assignments - Map<sheetName, Map<dataRowIndex (0-based), { criteriaLevels, categoryComments }>>
+ */
+export async function injectPeriodicCompetencyComments(
+  workbook: ExcelJS.Workbook,
+  assignments: Map<string, Map<number, PeriodicCompetencyRowAssignment>>
+): Promise<{ buffer: Buffer; warnings: string[] }> {
+  const warnings: string[] = []
+
+  for (const [sheetName, rowMap] of assignments) {
+    const worksheet = workbook.getWorksheet(sheetName)
+    if (!worksheet) {
+      warnings.push(`Sheet "${sheetName}" not found in workbook.`)
+      continue
+    }
+
+    if (SKIP_SHEETS.includes(sheetName)) {
+      warnings.push(`Sheet "${sheetName}" is not a subject sheet, skipped.`)
+      continue
+    }
+
+    const dataStartRow = detectDataStartRow(worksheet)
+
+    for (const [dataRowIdx, rowAssignment] of rowMap) {
+      const excelRow = dataStartRow + dataRowIdx
+      const row = worksheet.getRow(excelRow)
+
+      for (const [criteriaOffset, level] of Object.entries(rowAssignment.criteriaLevels)) {
+        const numericOffset = Number(criteriaOffset)
+        if (!Number.isInteger(numericOffset)) {
+          warnings.push(`Invalid criteria offset "${criteriaOffset}" for sheet "${sheetName}", row ${dataRowIdx}.`)
+          continue
+        }
+
+        const col = COMPETENCY_EXCEL_COLUMN_MAP.CRITERIA_START + numericOffset
+        if (col < COMPETENCY_EXCEL_COLUMN_MAP.CRITERIA_START || col > COMPETENCY_EXCEL_COLUMN_MAP.CRITERIA_END) {
+          warnings.push(`Criteria offset "${criteriaOffset}" out of range for sheet "${sheetName}", row ${dataRowIdx}.`)
+          continue
+        }
+
+        row.getCell(col).value = COMPETENCY_LEVEL_TO_EXCEL[level] ?? level
+      }
+
+      for (const [category, comment] of Object.entries(rowAssignment.categoryComments)) {
+        const col = COMPETENCY_CATEGORY_TO_COMMENT_COLUMN[category]
+        if (col === undefined) {
+          warnings.push(`Unknown category "${category}" for sheet "${sheetName}", row ${dataRowIdx}.`)
+          continue
+        }
+        row.getCell(col).value = comment
+      }
     }
   }
 

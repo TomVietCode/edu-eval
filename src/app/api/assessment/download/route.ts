@@ -24,7 +24,9 @@ export async function GET(request: NextRequest) {
   const filename =
     mode === MODE.PERIODIC_SUBJECT
       ? "danh_gia_dinh_ky_mon_hoc.xlsx"
-      : "danh_gia_thuong_xuyen.xlsx";
+      : mode === MODE.PERIODIC_COMPETENCY
+        ? "danh_gia_dinh_ky_nang_luc_pham_chat.xlsx"
+        : "danh_gia_thuong_xuyen.xlsx";
 
   const uint8 = new Uint8Array(buffer);
   return new NextResponse(uint8, {

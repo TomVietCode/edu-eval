@@ -6,7 +6,7 @@ export function LevelToggle({ value, onChange }: { value: string; onChange: (lev
   const levels = [
     { key: LEVEL.GOOD, label: "T", color: "bg-green-600" },
     { key: LEVEL.COMPLETED, label: "H", color: "bg-yellow-500" },
-    { key: LEVEL.NOT_COMPLETED, label: "CĐ", color: "bg-red-500" },
+    { key: LEVEL.NOT_COMPLETED, label: "C", color: "bg-red-500" },
   ]
 
   return (
