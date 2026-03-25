@@ -1,20 +1,10 @@
 "use client"
 
 import { useState, useCallback, useRef } from "react"
-import { Upload, Download, RefreshCw, CheckCircle, AlertTriangle, FileSpreadsheet, Loader2, Filter } from "lucide-react"
+import { Filter } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Progress } from "@/components/ui/progress"
 import { Badge } from "@/components/ui/badge"
-import { Separator } from "@/components/ui/separator"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
-import { Label } from "@/components/ui/label"
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -25,6 +15,13 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { LEVEL, TIME_POINT_LABELS } from "@/lib/constants"
 import { LevelToggle } from "./LevelToggle"
+import {
+  AssessmentStepIndicator,
+  ProcessingStepCard,
+  ResultStepCard,
+  UploadAndTimePointStep,
+  type AssessmentProcessingResult,
+} from "./AssessmentWorkflowShared"
 
 interface SheetInfo {
   name: string
@@ -38,12 +35,6 @@ const DEFAULT_HIDDEN_SUBJECTS = [
   "Nghệ thuật (Mĩ thuật)",
   "Giáo dục thể chất",
 ]
-
-interface ProcessingResult {
-  success: boolean
-  commentsInjected: number
-  warnings: string[]
-}
 
 const STEPS = [
   { label: "Tải lên", step: 1 },
@@ -60,7 +51,7 @@ export default function RegularAssessmentTab() {
   const [uploading, setUploading] = useState(false)
   const [processing, setProcessing] = useState(false)
   const [processProgress, setProcessProgress] = useState(0)
-  const [result, setResult] = useState<ProcessingResult | null>(null)
+  const [result, setResult] = useState<AssessmentProcessingResult | null>(null)
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [hiddenSubjects, setHiddenSubjects] = useState<Set<string>>(new Set(DEFAULT_HIDDEN_SUBJECTS))
   const [timePoint, setTimePoint] = useState<string>("")
@@ -184,6 +175,26 @@ export default function RegularAssessmentTab() {
     })
   }, [])
 
+  const bulkSetSubjectColumn = useCallback((sheetName: string, level: string) => {
+    setLevelMatrix((prev) => {
+      const next = { ...prev }
+      const sheet = subjectSheets.find((s) => s.name === sheetName)
+      if (!sheet) return prev
+
+      const sheetData: Record<string, string> = {}
+      for (let rowIdx = 0; rowIdx < sheet.studentCount; rowIdx++) {
+        sheetData[String(rowIdx)] = level
+      }
+
+      next[sheetName] = sheetData
+      return next
+    })
+  }, [subjectSheets])
+
+  const bulkClearSubjectColumn = useCallback((sheetName: string) => {
+    setLevelMatrix((prev) => ({ ...prev, [sheetName]: {} }))
+  }, [])
+
   const handleProcess = useCallback(async () => {
     if (!sessionId || !timePoint) return
 
@@ -214,7 +225,7 @@ export default function RegularAssessmentTab() {
         throw new Error(data.error || "Processing failed")
       }
 
-      const data: ProcessingResult = await res.json()
+      const data: AssessmentProcessingResult = await res.json()
       setResult(data)
       setCurrentStep(4)
     } catch (err) {
@@ -267,111 +278,24 @@ export default function RegularAssessmentTab() {
 
   return (
     <div className="space-y-6">
-      {/* Step indicator */}
-      <div className="flex items-center gap-20">
-        {STEPS.map(({ label, step }) => (
-          <div key={step} className="flex items-center gap-2">
-            <div
-              className={`flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-medium ${
-                step < currentStep
-                  ? "bg-primary text-primary-foreground"
-                  : step === currentStep
-                    ? "bg-primary text-primary-foreground ring-2 ring-primary/30 ring-offset-2"
-                    : "bg-muted text-muted-foreground"
-              }`}
-            >
-              {step < currentStep ? <CheckCircle className="size-4" /> : step}
-            </div>
-            <span
-              className={`text-sm hidden sm:inline whitespace-nowrap ${
-                step === currentStep ? "font-medium" : "text-muted-foreground"
-              }`}
-            >
-              {label}
-            </span>
-          </div>
-        ))}
-      </div>
+      <AssessmentStepIndicator steps={STEPS} currentStep={currentStep} />
 
       {/* Step 1: Upload + Time Point */}
       {currentStep === 1 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <FileSpreadsheet className="size-5" />
-              Tải lên file Excel
-            </CardTitle>
-            <CardDescription>
-              Chọn file đánh giá thường xuyên theo mẫu Thông tư 27 (định dạng .xlsx)
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            <div
-              onDrop={handleDrop}
-              onDragOver={(e) => e.preventDefault()}
-              onClick={() => fileInputRef.current?.click()}
-              className="flex cursor-pointer flex-col items-center justify-center gap-4 rounded-lg border-2 border-dashed border-muted-foreground/25 bg-muted/50 p-12 transition-colors hover:border-primary/50 hover:bg-muted"
-            >
-              {uploading ? (
-                <Loader2 className="size-10 animate-spin text-primary" />
-              ) : (
-                <Upload className="size-10 text-muted-foreground" />
-              )}
-              <div className="text-center">
-                <p className="text-sm font-medium">
-                  {uploading ? "Đang xử lý file..." : "Kéo thả file Excel vào đây hoặc nhấn để chọn file"}
-                </p>
-                <p className="mt-1 text-xs text-muted-foreground">Chỉ hỗ trợ file .xlsx</p>
-              </div>
-            </div>
-            <input ref={fileInputRef} type="file" accept=".xlsx" className="hidden" onChange={handleFileInput} />
-            {uploadError && (
-              <div className="flex items-center gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-                <AlertTriangle className="size-4 shrink-0" />
-                {uploadError}
-              </div>
-            )}
-
-            {sessionId && (
-              <>
-                <Separator />
-                <div className="space-y-2">
-                  <Label className="text-sm font-medium">
-                    Kỳ đánh giá <span className="text-destructive">*</span>
-                  </Label>
-                  <p className="text-xs text-muted-foreground">
-                    Chọn thời điểm đánh giá để hệ thống tra cứu nhận xét phù hợp
-                  </p>
-                  <Select value={timePoint} onValueChange={setTimePoint}>
-                    <SelectTrigger className="w-full sm:w-[280px]">
-                      <SelectValue placeholder="Chọn kỳ đánh giá..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {Object.entries(TIME_POINT_LABELS).map(([key, label]) => (
-                        <SelectItem key={key} value={key}>
-                          {label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <div className="text-sm text-muted-foreground">
-                    <CheckCircle className="mr-1.5 inline size-4 text-green-600" />
-                    Đã tải lên thành công ({subjectSheets.length} môn học, {studentNames.length} học sinh)
-                  </div>
-                  <Button
-                    onClick={() => setCurrentStep(2)}
-                    disabled={!canProceedToStep2}
-                  >
-                    Tiếp tục
-                  </Button>
-                </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
+        <UploadAndTimePointStep
+          uploadDescription="Chọn file đánh giá thường xuyên theo mẫu Thông tư 27 (định dạng .xlsx)"
+          uploading={uploading}
+          uploadError={uploadError}
+          fileInputRef={fileInputRef}
+          onDrop={handleDrop}
+          onFileInput={handleFileInput}
+          showContinueSection={Boolean(sessionId)}
+          timePoint={timePoint}
+          onTimePointChange={setTimePoint}
+          continueDisabled={!canProceedToStep2}
+          onContinue={() => setCurrentStep(2)}
+          successMessage={`Đã tải lên thành công (${subjectSheets.length} môn học, ${studentNames.length} học sinh)`}
+        />
       )}
 
       {/* Step 2: Level Matrix */}
@@ -442,7 +366,49 @@ export default function RegularAssessmentTab() {
                         </th>
                         {visibleSubjects.map((sheet) => (
                           <th key={sheet.name} className="min-w-[140px] px-3 py-2 text-center font-medium">
-                            {sheet.name}
+                            <div>{sheet.name}</div>
+                            <div className="mt-1 flex items-center justify-center gap-1">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-5 px-1.5 text-[10px]"
+                                onClick={() => bulkSetSubjectColumn(sheet.name, LEVEL.GOOD)}
+                                title="Đặt cột môn: T"
+                              >
+                                T
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-5 px-1.5 text-[10px]"
+                                onClick={() => bulkSetSubjectColumn(sheet.name, LEVEL.COMPLETED)}
+                                title="Đặt cột môn: H"
+                              >
+                                H
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-5 px-1.5 text-[10px]"
+                                onClick={() => bulkSetSubjectColumn(sheet.name, LEVEL.NOT_COMPLETED)}
+                                title="Đặt cột môn: C"
+                              >
+                                C
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-5 px-1 text-[10px] text-destructive"
+                                onClick={() => bulkClearSubjectColumn(sheet.name)}
+                                title="Xóa cột môn"
+                              >
+                                X
+                              </Button>
+                            </div>
                           </th>
                         ))}
                       </tr>
@@ -498,83 +464,25 @@ export default function RegularAssessmentTab() {
 
       {/* Step 3: Processing */}
       {currentStep === 3 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Đang tạo nhận xét...</CardTitle>
-            <CardDescription>
-              Hệ thống đang tra cứu và ghép nhận xét cho {totalAssigned} mục đánh giá
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <Progress value={processProgress} className="h-3" />
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" />
-              Đang xử lý... {processProgress}%
-            </div>
-          </CardContent>
-        </Card>
+        <ProcessingStepCard
+          progress={processProgress}
+          description={`Hệ thống đang tra cứu và ghép nhận xét cho ${totalAssigned} mục đánh giá`}
+        />
       )}
 
       {/* Step 4: Results & Download */}
       {currentStep === 4 && result && (
-        <div className="space-y-6">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                {result.success ? (
-                  <>
-                    <CheckCircle className="size-5 text-green-600" />
-                    Hoàn tất
-                  </>
-                ) : (
-                  <>
-                    <AlertTriangle className="size-5 text-orange-500" />
-                    Có vấn đề
-                  </>
-                )}
-              </CardTitle>
-              <CardDescription>Đã tạo {result.commentsInjected} nhận xét thành công</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {result.warnings.length > 0 && (
-                <div className="rounded-md bg-orange-50 p-4 dark:bg-orange-950/20">
-                  <p className="mb-2 text-sm font-medium text-orange-800 dark:text-orange-200">Cảnh báo:</p>
-                  <ul className="space-y-1 text-sm text-orange-700 dark:text-orange-300">
-                    {result.warnings.map((w, i) => (
-                      <li key={i} className="flex items-start gap-2">
-                        <AlertTriangle className="mt-0.5 size-3 shrink-0" />
-                        {w}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              <div className="flex flex-wrap gap-3">
-                <Button onClick={handleDownload} className="gap-2">
-                  <Download className="size-4" />
-                  Tải xuống file
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setCurrentStep(3)
-                    setResult(null)
-                    setProcessProgress(0)
-                    handleProcess()
-                  }}
-                  className="gap-2"
-                >
-                  <RefreshCw className="size-4" />
-                  Tạo lại
-                </Button>
-                <Button variant="ghost" onClick={handleReset} className="gap-2">
-                  Bắt đầu lại
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+        <ResultStepCard
+          result={result}
+          onDownload={handleDownload}
+          onRetry={() => {
+            setCurrentStep(3)
+            setResult(null)
+            setProcessProgress(0)
+            handleProcess()
+          }}
+          onReset={handleReset}
+        />
       )}
     </div>
   )
