@@ -9,6 +9,14 @@ import { Progress } from "@/components/ui/progress"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { Label } from "@/components/ui/label"
+import {
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
@@ -16,7 +24,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuCheckboxItem,
 } from "@/components/ui/dropdown-menu"
-import { MODE, LEVEL } from "@/lib/constants"
+import { MODE, LEVEL, TIME_POINT, TIME_POINT_LABELS } from "@/lib/constants"
 
 interface SheetInfo {
   name: string
@@ -55,6 +63,7 @@ export default function AssessmentPage() {
   const [result, setResult] = useState<ProcessingResult | null>(null)
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [hiddenSubjects, setHiddenSubjects] = useState<Set<string>>(new Set(DEFAULT_HIDDEN_SUBJECTS))
+  const [timePoint, setTimePoint] = useState<string>("")
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const subjectSheets = sheets.filter((s) => s.isSubject)
@@ -113,8 +122,6 @@ export default function AssessmentPage() {
         (data.sheets as SheetInfo[]).some((s) => s.isSubject && s.name === name)
       )
       setHiddenSubjects(new Set(existingHidden))
-
-      setCurrentStep(2)
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : "Không thể tải lên file")
     } finally {
@@ -179,7 +186,7 @@ export default function AssessmentPage() {
   }, [])
 
   const handleProcess = useCallback(async () => {
-    if (!sessionId) return
+    if (!sessionId || !timePoint) return
 
     setProcessing(true)
     setProcessProgress(10)
@@ -195,7 +202,7 @@ export default function AssessmentPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           sessionId,
-          mode: MODE.REGULAR,
+          timePoint,
           levelMatrix,
         }),
       })
@@ -220,7 +227,7 @@ export default function AssessmentPage() {
     } finally {
       setProcessing(false)
     }
-  }, [sessionId, levelMatrix])
+  }, [sessionId, timePoint, levelMatrix])
 
   const handleDownload = useCallback(async () => {
     if (!sessionId) return
@@ -247,6 +254,7 @@ export default function AssessmentPage() {
     setResult(null)
     setProcessProgress(0)
     setUploadError(null)
+    setTimePoint("")
     setHiddenSubjects(new Set(DEFAULT_HIDDEN_SUBJECTS))
     if (fileInputRef.current) fileInputRef.current.value = ""
   }, [])
@@ -255,6 +263,9 @@ export default function AssessmentPage() {
     (sum, rows) => sum + Object.values(rows).filter((v) => v).length,
     0,
   )
+
+  // Can proceed to step 2 only if file uploaded AND timePoint selected
+  const canProceedToStep2 = sessionId !== null && timePoint !== ""
 
   return (
     <div className="space-y-6">
@@ -266,10 +277,8 @@ export default function AssessmentPage() {
       <div className="flex items-center gap-20">
         {STEPS.map(({ label, step }) => (
           <div key={step} className="flex items-center gap-2">
-            {/* Thêm flex-shrink-0 ở đây */}
             <div
               className={`flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-medium ${
-                // Thêm shrink-0 ở đây
                 step < currentStep
                   ? "bg-primary text-primary-foreground"
                   : step === currentStep
@@ -281,7 +290,6 @@ export default function AssessmentPage() {
             </div>
             <span
               className={`text-sm hidden sm:inline whitespace-nowrap ${
-                // Thêm whitespace-nowrap ở đây
                 step === currentStep ? "font-medium" : "text-muted-foreground"
               }`}
             >
@@ -310,7 +318,7 @@ export default function AssessmentPage() {
         </TabsList>
 
         <TabsContent value={MODE.REGULAR} className="mt-6">
-          {/* Step 1: Upload */}
+          {/* Step 1: Upload + Time Point */}
           {currentStep === 1 && (
             <Card>
               <CardHeader>
@@ -322,7 +330,7 @@ export default function AssessmentPage() {
                   Chọn file đánh giá thường xuyên theo mẫu Thông tư 27 (định dạng .xlsx)
                 </CardDescription>
               </CardHeader>
-              <CardContent>
+              <CardContent className="space-y-6">
                 <div
                   onDrop={handleDrop}
                   onDragOver={(e) => e.preventDefault()}
@@ -343,10 +351,50 @@ export default function AssessmentPage() {
                 </div>
                 <input ref={fileInputRef} type="file" accept=".xlsx" className="hidden" onChange={handleFileInput} />
                 {uploadError && (
-                  <div className="mt-4 flex items-center gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+                  <div className="flex items-center gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
                     <AlertTriangle className="size-4 shrink-0" />
                     {uploadError}
                   </div>
+                )}
+
+                {/* Time Point selection - shown after successful upload */}
+                {sessionId && (
+                  <>
+                    <Separator />
+                    <div className="space-y-2">
+                      <Label className="text-sm font-medium">
+                        Kỳ đánh giá <span className="text-destructive">*</span>
+                      </Label>
+                      <p className="text-xs text-muted-foreground">
+                        Chọn thời điểm đánh giá để hệ thống tra cứu nhận xét phù hợp
+                      </p>
+                      <Select value={timePoint} onValueChange={setTimePoint}>
+                        <SelectTrigger className="w-full sm:w-[280px]">
+                          <SelectValue placeholder="Chọn kỳ đánh giá..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {Object.entries(TIME_POINT_LABELS).map(([key, label]) => (
+                            <SelectItem key={key} value={key}>
+                              {label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                      <div className="text-sm text-muted-foreground">
+                        <CheckCircle className="mr-1.5 inline size-4 text-green-600" />
+                        Đã tải lên thành công ({subjectSheets.length} môn học, {studentNames.length} học sinh)
+                      </div>
+                      <Button
+                        onClick={() => setCurrentStep(2)}
+                        disabled={!canProceedToStep2}
+                      >
+                        Tiếp tục
+                      </Button>
+                    </div>
+                  </>
                 )}
               </CardContent>
             </Card>
@@ -363,6 +411,9 @@ export default function AssessmentPage() {
                         <CardTitle>Bảng mức đánh giá</CardTitle>
                         <CardDescription className="mt-1">
                           Chọn mức đánh giá cho từng học sinh ở mỗi môn học ({totalAssigned} đã chọn)
+                          <Badge variant="outline" className="ml-2">
+                            {TIME_POINT_LABELS[timePoint] ?? timePoint}
+                          </Badge>
                         </CardDescription>
                       </div>
                       <div className="flex flex-wrap gap-2">

@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { MODE } from "@/lib/constants";
+import { CATEGORY } from "@/lib/constants";
 
 export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
 
-  const mode = searchParams.get("mode");
   const subject = searchParams.get("subject");
   const level = searchParams.get("level");
   const category = searchParams.get("category");
@@ -14,7 +13,6 @@ export async function GET(request: NextRequest) {
   const limit = Math.min(100, Math.max(1, Number(searchParams.get("limit")) || 50));
 
   const where: Record<string, string> = {};
-  if (mode) where.mode = mode;
   if (subject) where.subject = subject;
   if (level) where.level = level;
   if (category) where.category = category;
@@ -35,7 +33,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   const body = await request.json();
-  const { mode, subject, level, category, timePoint, content, contents } = body;
+  const { subject, level, category, timePoint, content, contents } = body;
 
   // Normalize: support both single content and bulk contents
   const contentList: string[] = Array.isArray(contents)
@@ -44,65 +42,30 @@ export async function POST(request: NextRequest) {
       ? [String(content).trim()]
       : [];
 
-  if (!mode || !subject || !level || contentList.length === 0) {
+  if (!category || !level || !timePoint || contentList.length === 0) {
     return NextResponse.json(
-      { error: "Thiếu thông tin bắt buộc: mode, subject, level, content/contents" },
+      { error: "Thiếu thông tin bắt buộc: category, level, timePoint, content/contents" },
       { status: 400 }
     );
   }
 
-  if (mode === MODE.REGULAR) {
-    if (!category) {
-      return NextResponse.json(
-        { error: "Chế độ đánh giá thường xuyên yêu cầu danh mục (category)" },
-        { status: 400 }
-      );
-    }
-    if (timePoint) {
-      return NextResponse.json(
-        { error: "Chế độ đánh giá thường xuyên không sử dụng thời điểm (timePoint)" },
-        { status: 400 }
-      );
-    }
+  // SUBJECT_ACTIVITY requires subject
+  if (category === CATEGORY.SUBJECT_ACTIVITY && !subject) {
+    return NextResponse.json(
+      { error: "Danh mục 'Môn học và HĐGD' yêu cầu chọn môn học (subject)" },
+      { status: 400 }
+    );
   }
 
-  if (mode === MODE.PERIODIC_SUBJECT) {
-    if (!timePoint) {
-      return NextResponse.json(
-        { error: "Chế độ đánh giá định kỳ - Môn học yêu cầu thời điểm (timePoint)" },
-        { status: 400 }
-      );
-    }
-    if (category) {
-      return NextResponse.json(
-        { error: "Chế độ đánh giá định kỳ - Môn học không sử dụng danh mục (category)" },
-        { status: 400 }
-      );
-    }
-  }
-
-  if (mode === MODE.PERIODIC_COMPETENCY) {
-    if (!timePoint) {
-      return NextResponse.json(
-        { error: "Chế độ đánh giá định kỳ - NL, PC yêu cầu thời điểm (timePoint)" },
-        { status: 400 }
-      );
-    }
-    if (!category) {
-      return NextResponse.json(
-        { error: "Chế độ đánh giá định kỳ - NL, PC yêu cầu danh mục (category)" },
-        { status: 400 }
-      );
-    }
-  }
+  // Other categories should NOT have subject
+  const resolvedSubject = category === CATEGORY.SUBJECT_ACTIVITY ? subject : null;
 
   const result = await prisma.commentLibrary.createMany({
     data: contentList.map((c) => ({
-      mode,
-      subject,
+      subject: resolvedSubject,
       level,
-      category: category || null,
-      timePoint: timePoint || null,
+      category,
+      timePoint,
       content: c,
     })),
   });

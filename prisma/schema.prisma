@@ -24,17 +24,16 @@ model Student {
 
 model CommentLibrary {
   id        Int     @id @default(autoincrement())
-  mode      String
-  subject   String
+  subject   String?
   level     String
-  category  String?
-  timePoint String? @map("time_point")
+  category  String
+  timePoint String  @map("time_point")
   content   String
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  @@index([mode, subject, level, category])
-  @@index([mode, subject, level, timePoint])
+  @@index([category, level, timePoint])
+  @@index([category, subject, level, timePoint])
   @@map("comment_library")
 }

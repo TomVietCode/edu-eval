@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { CATEGORY, ALL_CATEGORIES } from "@/lib/constants";
 import { injectComments } from "@/lib/excel-engine";
-import { MODE, REGULAR_CATEGORIES } from "@/lib/constants";
 import { workbookCache, resultCache } from "@/lib/workbook-cache";
 
 function pickRandom<T>(arr: T[]): T | undefined {
@@ -12,15 +12,15 @@ function pickRandom<T>(arr: T[]): T | undefined {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { sessionId, mode, levelMatrix } = body as {
+    const { sessionId, timePoint, levelMatrix } = body as {
       sessionId: string;
-      mode: string;
+      timePoint: string;
       levelMatrix: Record<string, Record<string, string>>;
     };
 
-    if (!sessionId || !mode || !levelMatrix) {
+    if (!sessionId || !timePoint || !levelMatrix) {
       return NextResponse.json(
-        { error: "Missing required fields" },
+        { error: "Missing required fields: sessionId, timePoint, levelMatrix" },
         { status: 400 }
       );
     }
@@ -40,41 +40,45 @@ export async function POST(request: NextRequest) {
     >();
     let commentsInjected = 0;
 
-    if (mode === MODE.REGULAR) {
-      for (const [sheetName, rows] of Object.entries(levelMatrix)) {
-        const rowMap = new Map<number, Record<string, string>>();
+    for (const [sheetName, rows] of Object.entries(levelMatrix)) {
+      const rowMap = new Map<number, Record<string, string>>();
 
-        for (const [rowIdxStr, level] of Object.entries(rows)) {
-          if (!level) continue;
-          const rowIdx = parseInt(rowIdxStr, 10);
-          const categoryComments: Record<string, string> = {};
+      for (const [rowIdxStr, level] of Object.entries(rows)) {
+        if (!level) continue;
+        const rowIdx = parseInt(rowIdxStr, 10);
+        const categoryComments: Record<string, string> = {};
 
-          for (const category of REGULAR_CATEGORIES) {
-            const candidates = await prisma.commentLibrary.findMany({
-              where: {
-                mode: MODE.REGULAR,
-                subject: { contains: sheetName },
-                level,
-                category,
-              },
-              select: { content: true },
-            });
+        for (const category of ALL_CATEGORIES) {
+          const whereClause: Record<string, unknown> = {
+            category,
+            level,
+            timePoint,
+          };
 
-            const picked = pickRandom(candidates);
-            if (picked) {
-              categoryComments[category] = picked.content;
-              commentsInjected++;
-            }
+          // SUBJECT_ACTIVITY: also filter by subject (sheet name)
+          if (category === CATEGORY.SUBJECT_ACTIVITY) {
+            whereClause.subject = { contains: sheetName };
           }
 
-          if (Object.keys(categoryComments).length > 0) {
-            rowMap.set(rowIdx, categoryComments);
+          const candidates = await prisma.commentLibrary.findMany({
+            where: whereClause,
+            select: { content: true },
+          });
+
+          const picked = pickRandom(candidates);
+          if (picked) {
+            categoryComments[category] = picked.content;
+            commentsInjected++;
           }
         }
 
-        if (rowMap.size > 0) {
-          assignments.set(sheetName, rowMap);
+        if (Object.keys(categoryComments).length > 0) {
+          rowMap.set(rowIdx, categoryComments);
         }
+      }
+
+      if (rowMap.size > 0) {
+        assignments.set(sheetName, rowMap);
       }
     }
 

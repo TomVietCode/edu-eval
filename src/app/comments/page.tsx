@@ -32,8 +32,6 @@ import {
 } from "@/components/ui/table";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  MODE,
-  MODE_LABELS,
   LEVEL,
   LEVEL_LABELS,
   CATEGORY,
@@ -41,8 +39,7 @@ import {
   TIME_POINT,
   TIME_POINT_LABELS,
   SUBJECTS,
-  REGULAR_CATEGORIES,
-  PERIODIC_COMPETENCY_CATEGORIES,
+  ALL_CATEGORIES,
 } from "@/lib/constants";
 
 const ALL = "__ALL__";
@@ -50,16 +47,14 @@ const CONTENT_MAX_LENGTH = 250;
 
 interface Comment {
   id: number;
-  mode: string;
-  subject: string;
+  subject: string | null;
   level: string;
-  category: string | null;
-  timePoint: string | null;
+  category: string;
+  timePoint: string;
   content: string;
 }
 
 interface FormData {
-  mode: string;
   subject: string;
   level: string;
   category: string;
@@ -68,7 +63,6 @@ interface FormData {
 }
 
 const emptyForm: FormData = {
-  mode: "",
   subject: "",
   level: "",
   category: "",
@@ -76,18 +70,8 @@ const emptyForm: FormData = {
   content: "",
 };
 
-function showCategory(mode: string) {
-  return mode === MODE.REGULAR || mode === MODE.PERIODIC_COMPETENCY;
-}
-
-function showTimePoint(mode: string) {
-  return mode === MODE.PERIODIC_SUBJECT || mode === MODE.PERIODIC_COMPETENCY;
-}
-
-function getCategoriesForMode(mode: string) {
-  if (mode === MODE.REGULAR) return [...REGULAR_CATEGORIES];
-  if (mode === MODE.PERIODIC_COMPETENCY) return [...PERIODIC_COMPETENCY_CATEGORIES];
-  return [];
+function needsSubject(category: string) {
+  return category === CATEGORY.SUBJECT_ACTIVITY;
 }
 
 function levelBadge(level: string) {
@@ -115,10 +99,10 @@ export default function CommentsPage() {
   const [loading, setLoading] = useState(false);
   const limit = 50;
 
-  const [filterMode, setFilterMode] = useState(ALL);
+  const [filterCategory, setFilterCategory] = useState(ALL);
   const [filterSubject, setFilterSubject] = useState(ALL);
   const [filterLevel, setFilterLevel] = useState(ALL);
-  const [filterCategory, setFilterCategory] = useState(ALL);
+  const [filterTimePoint, setFilterTimePoint] = useState(ALL);
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -126,18 +110,13 @@ export default function CommentsPage() {
   const [contentList, setContentList] = useState<string[]>([""]);
   const [submitting, setSubmitting] = useState(false);
 
-  const showFilterCategory =
-    filterMode === ALL ||
-    filterMode === MODE.REGULAR ||
-    filterMode === MODE.PERIODIC_COMPETENCY;
-
   const fetchComments = useCallback(async () => {
     setLoading(true);
     const params = new URLSearchParams();
-    if (filterMode !== ALL) params.set("mode", filterMode);
+    if (filterCategory !== ALL) params.set("category", filterCategory);
     if (filterSubject !== ALL) params.set("subject", filterSubject);
     if (filterLevel !== ALL) params.set("level", filterLevel);
-    if (filterCategory !== ALL) params.set("category", filterCategory);
+    if (filterTimePoint !== ALL) params.set("timePoint", filterTimePoint);
     params.set("page", String(page));
     params.set("limit", String(limit));
 
@@ -149,7 +128,7 @@ export default function CommentsPage() {
     } finally {
       setLoading(false);
     }
-  }, [filterMode, filterSubject, filterLevel, filterCategory, page]);
+  }, [filterCategory, filterSubject, filterLevel, filterTimePoint, page]);
 
   useEffect(() => {
     fetchComments();
@@ -157,7 +136,7 @@ export default function CommentsPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [filterMode, filterSubject, filterLevel, filterCategory]);
+  }, [filterCategory, filterSubject, filterLevel, filterTimePoint]);
 
   function openCreate() {
     setEditingId(null);
@@ -169,11 +148,10 @@ export default function CommentsPage() {
   function openEdit(comment: Comment) {
     setEditingId(comment.id);
     setForm({
-      mode: comment.mode,
-      subject: comment.subject,
+      subject: comment.subject ?? "",
       level: comment.level,
-      category: comment.category ?? "",
-      timePoint: comment.timePoint ?? "",
+      category: comment.category,
+      timePoint: comment.timePoint,
       content: comment.content,
     });
     setDialogOpen(true);
@@ -187,7 +165,8 @@ export default function CommentsPage() {
   }
 
   async function handleSubmit() {
-    if (!form.mode || !form.subject || !form.level) return;
+    if (!form.category || !form.level || !form.timePoint) return;
+    if (needsSubject(form.category) && !form.subject) return;
 
     setSubmitting(true);
     try {
@@ -195,11 +174,10 @@ export default function CommentsPage() {
         // Edit mode: single content
         if (!form.content.trim()) return;
         const payload = {
-          mode: form.mode,
-          subject: form.subject,
+          subject: needsSubject(form.category) ? form.subject : null,
           level: form.level,
-          category: showCategory(form.mode) ? form.category || undefined : undefined,
-          timePoint: showTimePoint(form.mode) ? form.timePoint || undefined : undefined,
+          category: form.category,
+          timePoint: form.timePoint,
           content: form.content.trim(),
         };
         await fetch(`/api/comments/${editingId}`, {
@@ -214,11 +192,10 @@ export default function CommentsPage() {
         const validContents = contentList.map((c) => c.trim()).filter(Boolean);
         if (validContents.length === 0) return;
         const payload = {
-          mode: form.mode,
-          subject: form.subject,
+          subject: needsSubject(form.category) ? form.subject : null,
           level: form.level,
-          category: showCategory(form.mode) ? form.category || undefined : undefined,
-          timePoint: showTimePoint(form.mode) ? form.timePoint || undefined : undefined,
+          category: form.category,
+          timePoint: form.timePoint,
           contents: validContents,
         };
         const res = await fetch("/api/comments", {
@@ -245,9 +222,9 @@ export default function CommentsPage() {
   function updateForm(field: keyof FormData, value: string) {
     setForm((prev) => {
       const next = { ...prev, [field]: value };
-      if (field === "mode") {
-        if (!showCategory(value)) next.category = "";
-        if (!showTimePoint(value)) next.timePoint = "";
+      // Clear subject when switching to a non-subject category
+      if (field === "category" && !needsSubject(value)) {
+        next.subject = "";
       }
       return next;
     });
@@ -279,14 +256,14 @@ export default function CommentsPage() {
         <CardContent>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-1.5">
-              <Label>Chế độ</Label>
-              <Select value={filterMode} onValueChange={setFilterMode}>
+              <Label>Danh mục</Label>
+              <Select value={filterCategory} onValueChange={setFilterCategory}>
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value={ALL}>Tất cả</SelectItem>
-                  {Object.entries(MODE_LABELS).map(([key, label]) => (
+                  {Object.entries(CATEGORY_LABELS).map(([key, label]) => (
                     <SelectItem key={key} value={key}>
                       {label}
                     </SelectItem>
@@ -329,24 +306,22 @@ export default function CommentsPage() {
               </Select>
             </div>
 
-            {showFilterCategory && (
-              <div className="space-y-1.5">
-                <Label>Danh mục</Label>
-                <Select value={filterCategory} onValueChange={setFilterCategory}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={ALL}>Tất cả</SelectItem>
-                    {Object.entries(CATEGORY_LABELS).map(([key, label]) => (
-                      <SelectItem key={key} value={key}>
-                        {label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
+            <div className="space-y-1.5">
+              <Label>Thời điểm</Label>
+              <Select value={filterTimePoint} onValueChange={setFilterTimePoint}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL}>Tất cả</SelectItem>
+                  {Object.entries(TIME_POINT_LABELS).map(([key, label]) => (
+                    <SelectItem key={key} value={key}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -357,10 +332,10 @@ export default function CommentsPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-[180px]">Chế độ</TableHead>
-                <TableHead className="w-[140px]">Môn học</TableHead>
-                <TableHead className="w-[130px]">Mức đánh giá</TableHead>
-                <TableHead className="w-[130px]">Danh mục</TableHead>
+                <TableHead className="w-[150px]">Danh mục</TableHead>
+                <TableHead className="w-[130px]">Môn học</TableHead>
+                <TableHead className="w-[110px]">Mức ĐG</TableHead>
+                <TableHead className="w-[110px]">Thời điểm</TableHead>
                 <TableHead>Nội dung</TableHead>
                 <TableHead className="w-[100px] text-right">Thao tác</TableHead>
               </TableRow>
@@ -382,12 +357,12 @@ export default function CommentsPage() {
                 comments.map((c) => (
                   <TableRow key={c.id}>
                     <TableCell className="text-sm">
-                      {MODE_LABELS[c.mode] ?? c.mode}
+                      {CATEGORY_LABELS[c.category] ?? c.category}
                     </TableCell>
-                    <TableCell className="text-sm">{c.subject}</TableCell>
+                    <TableCell className="text-sm">{c.subject ?? "—"}</TableCell>
                     <TableCell>{levelBadge(c.level)}</TableCell>
                     <TableCell className="text-sm">
-                      {c.category ? (CATEGORY_LABELS[c.category] ?? c.category) : "—"}
+                      {TIME_POINT_LABELS[c.timePoint] ?? c.timePoint}
                     </TableCell>
                     <TableCell className="text-sm" title={c.content}>
                       {truncate(c.content)}
@@ -467,19 +442,19 @@ export default function CommentsPage() {
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <Label>
-                  Chế độ <span className="text-destructive">*</span>
+                  Danh mục <span className="text-destructive">*</span>
                 </Label>
                 <Select
-                  value={form.mode}
-                  onValueChange={(v) => updateForm("mode", v)}
+                  value={form.category}
+                  onValueChange={(v) => updateForm("category", v)}
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder="Chọn chế độ" />
+                    <SelectValue placeholder="Chọn danh mục" />
                   </SelectTrigger>
                   <SelectContent>
-                    {Object.entries(MODE_LABELS).map(([key, label]) => (
+                    {ALL_CATEGORIES.map((key) => (
                       <SelectItem key={key} value={key}>
-                        {label}
+                        {CATEGORY_LABELS[key]}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -488,19 +463,19 @@ export default function CommentsPage() {
 
               <div className="space-y-1.5">
                 <Label>
-                  Môn học <span className="text-destructive">*</span>
+                  Thời điểm <span className="text-destructive">*</span>
                 </Label>
                 <Select
-                  value={form.subject}
-                  onValueChange={(v) => updateForm("subject", v)}
+                  value={form.timePoint}
+                  onValueChange={(v) => updateForm("timePoint", v)}
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder="Chọn môn học" />
+                    <SelectValue placeholder="Chọn thời điểm" />
                   </SelectTrigger>
                   <SelectContent>
-                    {SUBJECTS.map((s) => (
-                      <SelectItem key={s} value={s}>
-                        {s}
+                    {Object.entries(TIME_POINT_LABELS).map(([key, label]) => (
+                      <SelectItem key={key} value={key}>
+                        {label}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -530,22 +505,22 @@ export default function CommentsPage() {
                 </Select>
               </div>
 
-              {form.mode && showCategory(form.mode) && (
+              {form.category && needsSubject(form.category) && (
                 <div className="space-y-1.5">
                   <Label>
-                    Danh mục <span className="text-destructive">*</span>
+                    Môn học <span className="text-destructive">*</span>
                   </Label>
                   <Select
-                    value={form.category}
-                    onValueChange={(v) => updateForm("category", v)}
+                    value={form.subject}
+                    onValueChange={(v) => updateForm("subject", v)}
                   >
                     <SelectTrigger>
-                      <SelectValue placeholder="Chọn danh mục" />
+                      <SelectValue placeholder="Chọn môn học" />
                     </SelectTrigger>
                     <SelectContent>
-                      {getCategoriesForMode(form.mode).map((key) => (
-                        <SelectItem key={key} value={key}>
-                          {CATEGORY_LABELS[key]}
+                      {SUBJECTS.map((s) => (
+                        <SelectItem key={s} value={s}>
+                          {s}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -553,29 +528,6 @@ export default function CommentsPage() {
                 </div>
               )}
             </div>
-
-            {form.mode && showTimePoint(form.mode) && (
-              <div className="space-y-1.5">
-                <Label>
-                  Thời điểm <span className="text-destructive">*</span>
-                </Label>
-                <Select
-                  value={form.timePoint}
-                  onValueChange={(v) => updateForm("timePoint", v)}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Chọn thời điểm" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {Object.entries(TIME_POINT_LABELS).map(([key, label]) => (
-                      <SelectItem key={key} value={key}>
-                        {label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
 
             {editingId ? (
               /* Edit mode: single textarea */
@@ -672,9 +624,10 @@ export default function CommentsPage() {
               onClick={handleSubmit}
               disabled={
                 submitting ||
-                !form.mode ||
-                !form.subject ||
+                !form.category ||
                 !form.level ||
+                !form.timePoint ||
+                (needsSubject(form.category) && !form.subject) ||
                 (editingId
                   ? !form.content.trim()
                   : contentList.every((c) => !c.trim()))

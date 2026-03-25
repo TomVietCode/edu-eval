@@ -13,31 +13,6 @@ const DEFAULT_EXCEL_DATA_START_ROW = 3 // 1-indexed
 const STUDENT_ID_COL = 2 // Column B (1-indexed)
 const STUDENT_NAME_COL = 3 // Column C (1-indexed)
 
-/**
- * Strip XML namespace prefixes (e.g. `x:sst`, `x:si`) from Excel's internal
- * XML files. Works by opening the xlsx as a zip, processing each XML entry,
- * and re-packaging — preserving all original data, styles, and structure.
- */
-async function cleanExcelBuffer(buffer: Buffer): Promise<Buffer> {
-  const zip = await JSZip.loadAsync(buffer)
-
-  // Regex to strip `x:` namespace prefixes from XML tags and attributes
-  // Matches <x:tag, </x:tag, and xmlns:x="..." declarations
-  const nsRegex = /(<\/?)x:/g
-  const xmlnsDeclRegex = /\s+xmlns:x="[^"]*"/g
-
-  for (const [path, file] of Object.entries(zip.files)) {
-    if (file.dir || !path.endsWith(".xml")) continue
-    const content = await file.async("string")
-    if (!content.includes("x:")) continue
-    const cleaned = content.replace(nsRegex, "$1").replace(xmlnsDeclRegex, "")
-    zip.file(path, cleaned)
-  }
-
-  const output = await zip.generateAsync({ type: "nodebuffer" })
-  return output
-}
-
 const CATEGORY_COL_MAP: Record<string, number> = {
   SUBJECT_ACTIVITY: 7, // Column G
   GENERAL_COMPETENCY: 9, // Column I
