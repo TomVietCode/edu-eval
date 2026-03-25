@@ -1,5 +1,4 @@
 import ExcelJS from "exceljs"
-import JSZip from "jszip"
 
 export interface SheetInfo {
   name: string
