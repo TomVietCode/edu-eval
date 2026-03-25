@@ -38,8 +38,8 @@ function normalizeCellValue(value: ExcelJS.CellValue): string {
   return String(value).trim()
 }
 
-function detectDataStartRow(worksheet: ExcelJS.Worksheet): number {
-  for (let rowIdx = DEFAULT_EXCEL_DATA_START_ROW; rowIdx <= worksheet.rowCount; rowIdx++) {
+function detectDataStartRow(worksheet: ExcelJS.Worksheet, defaultStartRow = DEFAULT_EXCEL_DATA_START_ROW): number {
+  for (let rowIdx = defaultStartRow; rowIdx <= worksheet.rowCount; rowIdx++) {
     const row = worksheet.getRow(rowIdx)
     const hasId = normalizeCellValue(row.getCell(STUDENT_ID_COL).value).length > 0
     const hasName = normalizeCellValue(row.getCell(STUDENT_NAME_COL).value).length > 0
@@ -48,14 +48,14 @@ function detectDataStartRow(worksheet: ExcelJS.Worksheet): number {
     }
   }
 
-  return DEFAULT_EXCEL_DATA_START_ROW
+  return defaultStartRow
 }
 
 /**
  * Parse an uploaded Excel file buffer.
  * Returns the workbook reference and metadata about each sheet.
  */
-export async function parseExcelFile(buffer: Buffer): Promise<{
+export async function parseExcelFile(buffer: Buffer, dataStartRowOverride?: number): Promise<{
   workbook: ExcelJS.Workbook
   sheets: SheetInfo[]
 }> {
@@ -69,7 +69,7 @@ export async function parseExcelFile(buffer: Buffer): Promise<{
     const studentNames: string[] = []
 
     if (isSubject) {
-      const dataStartRow = detectDataStartRow(worksheet)
+      const dataStartRow = detectDataStartRow(worksheet, dataStartRowOverride)
       for (let rowIdx = dataStartRow; rowIdx <= worksheet.rowCount; rowIdx++) {
         const row = worksheet.getRow(rowIdx)
         const hasId = normalizeCellValue(row.getCell(STUDENT_ID_COL).value).length > 0
@@ -127,6 +127,52 @@ export async function injectComments(
 
         worksheet.getRow(excelRow).getCell(col).value = content
       }
+    }
+  }
+
+  const output = await workbook.xlsx.writeBuffer()
+  const buf = Buffer.isBuffer(output) ? output : Buffer.from(output)
+
+  return { buffer: buf, warnings }
+}
+
+/**
+ * Inject comments into the workbook for Periodic Subject Assessment mode.
+ * Each sheet is a single subject with a simpler column layout.
+ *
+ * @param workbook - The parsed ExcelJS workbook
+ * @param assignments - Map<sheetName, Map<dataRowIndex (0-based), { level, comment, timePointLabel }>>
+ */
+export async function injectPeriodicComments(
+  workbook: ExcelJS.Workbook,
+  assignments: Map<string, Map<number, { level: string; comment: string; timePointLabel: string }>>,
+): Promise<{ buffer: Buffer; warnings: string[] }> {
+  const LEVEL_COL = 5    // Column E
+  const COMMENT_COL = 8  // Column H
+  const TIME_POINT_COL = 9 // Column I
+  const warnings: string[] = []
+
+  for (const [sheetName, rowMap] of assignments) {
+    const worksheet = workbook.getWorksheet(sheetName)
+    if (!worksheet) {
+      warnings.push(`Sheet "${sheetName}" not found in workbook.`)
+      continue
+    }
+
+    if (SKIP_SHEETS.includes(sheetName)) {
+      warnings.push(`Sheet "${sheetName}" is not a subject sheet, skipped.`)
+      continue
+    }
+
+    const dataStartRow = detectDataStartRow(worksheet, 2)
+
+    for (const [dataRowIdx, data] of rowMap) {
+      const excelRow = dataStartRow + dataRowIdx
+      const row = worksheet.getRow(excelRow)
+
+      row.getCell(LEVEL_COL).value = data.level
+      row.getCell(COMMENT_COL).value = data.comment
+      row.getCell(TIME_POINT_COL).value = data.timePointLabel
     }
   }
 

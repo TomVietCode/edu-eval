@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { CATEGORY, ALL_CATEGORIES } from "@/lib/constants";
-import { injectComments } from "@/lib/excel-engine";
+import { CATEGORY, ALL_CATEGORIES, MODE, PERIODIC_LEVEL_MAP, PERIODIC_TIME_POINT_TO_EXCEL } from "@/lib/constants";
+import { injectComments, injectPeriodicComments } from "@/lib/excel-engine";
 import { workbookCache, resultCache } from "@/lib/workbook-cache";
 
 function pickRandom<T>(arr: T[]): T | undefined {
@@ -12,10 +12,11 @@ function pickRandom<T>(arr: T[]): T | undefined {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { sessionId, timePoint, levelMatrix } = body as {
+    const { sessionId, timePoint, levelMatrix, mode } = body as {
       sessionId: string;
       timePoint: string;
       levelMatrix: Record<string, Record<string, string>>;
+      mode?: string;
     };
 
     if (!sessionId || !timePoint || !levelMatrix) {
@@ -34,55 +35,101 @@ export async function POST(request: NextRequest) {
     }
 
     const { workbook } = cached;
-    const assignments = new Map<
-      string,
-      Map<number, Record<string, string>>
-    >();
     let commentsInjected = 0;
+    let buffer: Buffer;
+    let warnings: string[];
 
-    for (const [sheetName, rows] of Object.entries(levelMatrix)) {
-      const rowMap = new Map<number, Record<string, string>>();
+    if (mode === MODE.PERIODIC_SUBJECT) {
+      // --- Periodic Subject Assessment ---
+      const periodicAssignments = new Map<
+        string,
+        Map<number, { level: string; comment: string; timePointLabel: string }>
+      >();
 
-      for (const [rowIdxStr, level] of Object.entries(rows)) {
-        if (!level) continue;
-        const rowIdx = parseInt(rowIdxStr, 10);
-        const categoryComments: Record<string, string> = {};
+      for (const [sheetName, rows] of Object.entries(levelMatrix)) {
+        const rowMap = new Map<number, { level: string; comment: string; timePointLabel: string }>();
 
-        for (const category of ALL_CATEGORIES) {
-          const whereClause: Record<string, unknown> = {
-            category,
-            level,
-            timePoint,
-          };
-
-          // SUBJECT_ACTIVITY: also filter by subject (sheet name)
-          if (category === CATEGORY.SUBJECT_ACTIVITY) {
-            whereClause.subject = { contains: sheetName };
-          }
+        for (const [rowIdxStr, level] of Object.entries(rows)) {
+          if (!level) continue;
+          const rowIdx = parseInt(rowIdxStr, 10);
 
           const candidates = await prisma.commentLibrary.findMany({
-            where: whereClause,
+            where: {
+              category: CATEGORY.SUBJECT_ACTIVITY,
+              level,
+              timePoint,
+              subject: { contains: sheetName },
+            },
             select: { content: true },
           });
 
           const picked = pickRandom(candidates);
           if (picked) {
-            categoryComments[category] = picked.content;
+            rowMap.set(rowIdx, {
+              level: PERIODIC_LEVEL_MAP[level] ?? level,
+              comment: picked.content,
+              timePointLabel: PERIODIC_TIME_POINT_TO_EXCEL[timePoint] ?? timePoint,
+            });
             commentsInjected++;
           }
         }
 
-        if (Object.keys(categoryComments).length > 0) {
-          rowMap.set(rowIdx, categoryComments);
+        if (rowMap.size > 0) {
+          periodicAssignments.set(sheetName, rowMap);
         }
       }
 
-      if (rowMap.size > 0) {
-        assignments.set(sheetName, rowMap);
-      }
-    }
+      ({ buffer, warnings } = await injectPeriodicComments(workbook, periodicAssignments));
+    } else {
+      // --- Regular Assessment (default) ---
+      const assignments = new Map<
+        string,
+        Map<number, Record<string, string>>
+      >();
 
-    const { buffer, warnings } = await injectComments(workbook, assignments);
+      for (const [sheetName, rows] of Object.entries(levelMatrix)) {
+        const rowMap = new Map<number, Record<string, string>>();
+
+        for (const [rowIdxStr, level] of Object.entries(rows)) {
+          if (!level) continue;
+          const rowIdx = parseInt(rowIdxStr, 10);
+          const categoryComments: Record<string, string> = {};
+
+          for (const category of ALL_CATEGORIES) {
+            const whereClause: Record<string, unknown> = {
+              category,
+              level,
+              timePoint,
+            };
+
+            if (category === CATEGORY.SUBJECT_ACTIVITY) {
+              whereClause.subject = { contains: sheetName };
+            }
+
+            const candidates = await prisma.commentLibrary.findMany({
+              where: whereClause,
+              select: { content: true },
+            });
+
+            const picked = pickRandom(candidates);
+            if (picked) {
+              categoryComments[category] = picked.content;
+              commentsInjected++;
+            }
+          }
+
+          if (Object.keys(categoryComments).length > 0) {
+            rowMap.set(rowIdx, categoryComments);
+          }
+        }
+
+        if (rowMap.size > 0) {
+          assignments.set(sheetName, rowMap);
+        }
+      }
+
+      ({ buffer, warnings } = await injectComments(workbook, assignments));
+    }
 
     resultCache.set(sessionId, buffer);
 
@@ -99,3 +146,4 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { MODE } from "@/lib/constants";
 import { parseExcelFile } from "@/lib/excel-engine";
 import { workbookCache, purgeStaleEntries } from "@/lib/workbook-cache";
 
@@ -6,6 +7,7 @@ export async function POST(request: NextRequest) {
   try {
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
+    const mode = formData.get("mode") as string | null;
 
     if (!file) {
       return NextResponse.json({ error: "No file provided" }, { status: 400 });
@@ -20,7 +22,10 @@ export async function POST(request: NextRequest) {
 
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
-    const { workbook, sheets } = await parseExcelFile(buffer);
+
+    // PERIODIC_SUBJECT: data starts at row 2; REGULAR / PERIODIC_COMPETENCY: row 3
+    const dataStartRow = mode === MODE.PERIODIC_SUBJECT ? 2 : undefined;
+    const { workbook, sheets } = await parseExcelFile(buffer, dataStartRow);
 
     purgeStaleEntries();
 
@@ -36,3 +41,4 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+

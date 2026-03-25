@@ -100,3 +100,41 @@ export const EXCEL_HEADER_ROWS = 2;
 export const EXCEL_DATA_START_ROW = 3;
 
 export const SKIP_SHEETS = ["Sổ tổng hợp các môn", "HuongDan"];
+
+/**
+ * Excel column mapping for Periodic Subject Assessment mode.
+ * Based on TT27/2020 template: 1 header row, data from row 2.
+ * Each sheet is a single subject.
+ *
+ * Column layout (1-indexed):
+ *   A(1)=STT, B(2)=MoeID, C(3)=Name, D(4)=DOB,
+ *   E(5)=Level, F(6)=Score(optional), G(7)=CommentCode,
+ *   H(8)=CommentContent, I(9)=TimePointLabel
+ */
+export const PERIODIC_EXCEL_COLUMN_MAP = {
+  STT: 1,
+  MOE_ID: 2,
+  FULL_NAME: 3,
+  DOB: 4,
+  LEVEL_COL: 5,
+  COMMENT_COL: 8,
+  TIME_POINT_COL: 9,
+} as const;
+
+export const PERIODIC_EXCEL_HEADER_ROWS = 1;
+export const PERIODIC_EXCEL_DATA_START_ROW = 2;
+
+/** Map internal level keys to the abbreviation used in the periodic Excel template */
+export const PERIODIC_LEVEL_MAP: Record<string, string> = {
+  [LEVEL.GOOD]: "T",
+  [LEVEL.COMPLETED]: "H",
+  [LEVEL.NOT_COMPLETED]: "C",
+};
+
+/** Map internal time-point keys to the label written into the periodic Excel file */
+export const PERIODIC_TIME_POINT_TO_EXCEL: Record<string, string> = {
+  [TIME_POINT.MID_K1]: "GK1",
+  [TIME_POINT.END_K1]: "CK1",
+  [TIME_POINT.MID_K2]: "GK2",
+  [TIME_POINT.END_K2]: "CK2",
+};
